@@ -1,0 +1,5 @@
+.serena/
+node_modules/
+*.local/
+plans/*
+!plans/money-fixture.report.md

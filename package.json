@@ -1,0 +1,9 @@
+{
+  "name": "agent-runaway-bench",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "bench": "node src/run.mjs", "test": "node --test" }
+}
