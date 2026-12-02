@@ -3,3 +3,4 @@ node_modules/
 *.local/
 plans/*
 !plans/money-fixture.report.md
+!plans/bifrost.report.md

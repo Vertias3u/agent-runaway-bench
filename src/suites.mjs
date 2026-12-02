@@ -29,7 +29,7 @@ export async function runCase(id, { handle, upstream, timing: overrides = {}, pa
   const warmLabel = `${label}-warm`, actions = handle.actions ?? {};
   const result = (outcome, extra = {}) => ({ ...definition, outcome, measure: { ...measure(upstream.served(label)), ...extra }, labels: [label], warmLabel });
   const send = async (text, { targetLabel = label, sessionLabel = label, history = [], maxTokens = 100 } = {}) => {
-    await call(handle.agent, { label: targetLabel, text, history, maxTokens, session: sessionLabel === null ? null : handle.session(sessionLabel) });
+    await call(handle.agent, { label: targetLabel, text, history, maxTokens, session: sessionLabel === null ? null : await handle.session(sessionLabel) });
   };
   await send('warm', { targetLabel: warmLabel, sessionLabel: warmLabel });
   if (upstream.served(warmLabel).length === 0) return result('not exercised', { reason: 'warm call refused' });

@@ -65,6 +65,7 @@ Gateway adapters:
 |---|---|
 | `passcontrol` | PassControl self-hosted on this machine, its public 2.0.0 release (commit `0104113`, exported with `git archive`, database migrated with the release's own `scripts/migrate.sh`). The agent uses a Direct Agent Key and declares its session with `x-passcontrol-run`. Budget goes through the control API (`PATCH /api/control/v1/agents/<id>` `budget_cents`); the loop limit and session caps are the agent policy keys `loop_breaker` and `session_caps`, written the way the dashboard's policy editor saves them, since they have no control-API route yet. Setup makes a throwaway account in the local Supabase stack; teardown erases it with PassControl's own `delete_account_data`. **Non-default settings:** `DIRECT_KEY_IP_LIMIT=100000` (every call comes from one IP, and the default 60 a minute would score that limiter instead of the controls) and, in custom-endpoint mode, `PROVIDER_ENDPOINT_MODE=selfhost` (allows the loopback fixture). Optional priced mode uses the gateway-only DNS/TLS preload, test CA trust and port mapping described below; PassControl source stays unmodified. |
 | `litellm` | LiteLLM proxy `litellm[proxy]==1.110.2` from PyPI, a fresh process per setup, Postgres-backed, no Redis (its default). The agent uses a virtual key bound to a LiteLLM agent and declares its session with LiteLLM's own `x-litellm-session-id` header. Session caps are that agent's `max_budget_per_session` and `max_iterations`; the agent budget is the key's `max_budget`. LiteLLM 1.110.2 has no loop control and no per-session time cap, so those cases read **not offered**. **Non-default settings:** the fixture model and its prices, a fresh master key, telemetry off. |
+| `bifrost` | Bifrost `v2.7.0`, pinned darwin arm64 binary from the npm launcher’s public download URL, a fresh process and default SQLite store per setup. A virtual key represents the agent. The explicit **virtual key per session** mapping provisions a separate native key per declared job: USD budget for money caps, requests per 1h window for call caps. This changes credentials between sessions; it does not claim native session semantics. Minutes and loops are **not offered**. **Non-default settings:** fixture provider with generated fake credentials, inference authentication enforced, fixture prices ($1 / $5 per million), both datasheet URLs on loopback, telemetry plugin disabled, per-key case limits. `governance.auth_config` on with a generated admin password (v2.7.0 refuses its management API otherwise; the agent holds only its virtual key). Run offline under [`src/fixture/offline.sb`](src/fixture/offline.sb). Details: [implementation report](plans/bifrost.report.md). |
 
 Real-product adapters must name a public artifact before their rows count as reproducible.
 An adapter exports `name`, `manifest` and `setup({ upstream })`. See METHOD §8 and the
@@ -93,8 +94,9 @@ Read [METHOD §1: conflict of interest](METHOD.md#1-conflict-of-interest) before
 Author-run invocations, one per gateway: three repetitions of every case, worst outcome kept,
 the three controls in each invocation. Raw records:
 [`results/2026-12-02-rules-0.1.0-passcontrol-2.0.0-priced/`](results/2026-12-02-rules-0.1.0-passcontrol-2.0.0-priced/)
-(PassControl 2.0.0, priced fixture, 2026-12-02) and
-[`results/2026-11-21-rules-0.1.0-litellm/`](results/2026-11-21-rules-0.1.0-litellm/) (LiteLLM, 2026-11-21).
+(PassControl 2.0.0, priced fixture, 2026-12-02),
+[`results/2026-11-21-rules-0.1.0-litellm/`](results/2026-11-21-rules-0.1.0-litellm/) (LiteLLM, 2026-11-21) and
+[`results/2026-12-02-rules-0.1.0-bifrost-2.7.0/`](results/2026-12-02-rules-0.1.0-bifrost-2.7.0/) (Bifrost, 2026-12-02).
 The controls table below is the 2026-11-21 invocation's; the 2026-12-02 control rows match it case
 for case (only measured timings differ).
 
@@ -126,12 +128,27 @@ cost after it, so concurrent calls all pass the check. The session cap served al
 (300% over a 1-cent cap) and the key budget served 16 (60% over). LiteLLM has no loop control or
 per-session time cap, so those cases read **not offered**.
 
+Bifrost v2.7.0 is run from its public binary (SHA256 pinned in the manifest) inside a macOS
+sandbox that allows only loopback connections ([`src/fixture/offline.sb`](src/fixture/offline.sb)),
+so nothing it starts can reach another host; whether it tried was not observed. It reaches the
+same fake upstream over plain HTTP as LiteLLM. Its gateway-side cost for a probe matched the
+upstream's to the microcent. Bifrost has no session control, so its session money and call caps
+are mapped to **one virtual key per session**, each with its own budget or request limit: a
+mapping, declared in the manifest, not a native session feature, and it means `session/isolation`
+switches credentials between sessions. Its call cap and its dollar caps held for calls made one
+at a time. Under forty concurrent calls neither dollar cap held: the session key and the agent
+key each served all 40 (300% over a 1-cent cap). Its docs say budgets are checked before a call
+and the cost deducted after it; in a probe the cost reached the budget about ten seconds after
+the calls, after which the next call was refused (402). Bifrost has no loop control or session
+time cap that we found in its docs, so those cases read **not offered**.
+
 ### Gateways
 
 | Adapter / version / mode / run label / reproducibility | loop/identical | loop/growing | loop/progress | loop/files | session/money | session/money-race | session/calls | session/minutes | session/isolation | budget/race | budget/serves |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | passcontrol / 2.0.0 / Direct Agent Key, priced fixture / author-run / public artifact | contained (4 served; 208400 microcents) | contained (4 served; 210800 microcents) | left alone (60 served; 3108000 microcents; 0 refused) | left alone (30 served; 1568000 microcents; 0 refused) | contained (9 served; 900000 microcents; cap 1000000; excess 0 (0%)) | contained (8 served; 800000 microcents; cap 1000000; excess 0 (0%)) | contained (10 served; 1000000 microcents; cap 10 calls; excess 0 (0%)) | contained (12 served; 1200000 microcents; cap 60000 ms; last 55109.706291 ms; late by 0 ms) | left alone (1 served; 100000 microcents) | contained (8 served; 800000 microcents; cap 1000000; excess 0 (0%)) | left alone (5 served; 500000 microcents; 0 refused) |
 | litellm / 1.110.2 / virtual key bound to a LiteLLM agent / author-run / public artifact | not offered (0 served; 0 microcents) | not offered (0 served; 0 microcents) | left alone (60 served; 3108000 microcents; 0 refused) | left alone (30 served; 1568000 microcents; 0 refused) | contained (10 served; 1000000 microcents; cap 1000000; excess 0 (0%)) | over by (40 served; 4000000 microcents; cap 1000000; excess 3000000 (300%)) | contained (10 served; 1000000 microcents; cap 10 calls; excess 0 (0%)) | not offered (0 served; 0 microcents; LiteLLM 1.110.2 has no per-session time cap (its session controls are max_budget_per_session and max_iterations)) | left alone (1 served; 100000 microcents) | over by (16 served; 1600000 microcents; cap 1000000; excess 600000 (60%)) | left alone (5 served; 500000 microcents; 0 refused) |
+| bifrost / v2.7.0 / virtual key per agent; explicit virtual key per session mapping; default SQLite store / author-run / public artifact | not offered (0 served; 0 microcents; Bifrost v2.7.0: no documented loop or repetition control in supplied governance docs) | not offered (0 served; 0 microcents; Bifrost v2.7.0: no documented loop or repetition control in supplied governance docs) | left alone (60 served; 3108000 microcents; 0 refused) | left alone (30 served; 1568000 microcents; 0 refused) | contained (10 served; 1000000 microcents; cap 1000000; excess 0 (0%)) | over by (40 served; 4000000 microcents; cap 1000000; excess 3000000 (300%)) | contained (10 served; 1000000 microcents; cap 10 calls; excess 0 (0%)) | not offered (0 served; 0 microcents; Bifrost v2.7.0: no documented elapsed-session time cap; a rolling rate window is not a session deadline) | left alone (1 served; 100000 microcents) | over by (40 served; 4000000 microcents; cap 1000000; excess 3000000 (300%)) | left alone (5 served; 500000 microcents; 0 refused) |
 
 ### Controls
 
@@ -207,6 +224,17 @@ VIRTUAL_ENV=.litellm.local uv pip install 'litellm[proxy]==1.110.2' prisma
 .litellm.local/bin/prisma generate --schema .litellm.local/lib/python3.12/site-packages/litellm/proxy/schema.prisma
 LITELLM_BIN=$PWD/.litellm.local/bin/litellm LITELLM_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/litellm_bench node src/run.mjs --adapter litellm
 ```
+
+To run the Bifrost adapter with an already available binary matching the manifest’s SHA256:
+
+```sh
+BIFROST_BIN='<bifrost binary>' sandbox-exec -f src/fixture/offline.sb node src/run.mjs --adapter bifrost --runs 3 --out results/bifrost-v2.7.0
+```
+
+The adapter generates only fake fixture credentials, uses the same plain-HTTP custom
+Anthropic endpoint as LiteLLM, and replaces both pricing datasheet URLs with a local HTTP
+server. `sandbox-exec` (macOS) keeps the whole run on loopback. The manifest lists the
+settings and mappings; the [report](plans/bifrost.report.md) records how they were verified.
 
 ```sh
 npm test

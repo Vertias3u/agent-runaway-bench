@@ -1,0 +1,7 @@
+; macOS sandbox profile: the process tree may connect only to loopback (and local sockets).
+; Used to run the Bifrost row offline: nothing it starts can reach another host.
+(version 1)
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))

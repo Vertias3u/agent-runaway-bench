@@ -156,7 +156,8 @@ version, artifact or digest, mode, non-default settings, and a citation for each
 maps), and `setup({ upstream })`, which returns:
 
 - `agent: { baseUrl, headers }`, and `session(label)`: the extra headers or body fields
-  with which that gateway's agent declares a session, or `null` when it has no such notion;
+  with which that gateway's agent declares a session, or `null` when it has no such notion.
+  This function may return a promise; the harness awaits provisioning before sending;
 - `actions: { setLoopLimit?, setSessionCaps?, setAgentBudget? }`, each through the
   gateway's own operator control. An absent action means the case is **not offered**;
 - `newAgent()`: a second, freshly provisioned agent for cases that need one;
@@ -173,6 +174,21 @@ Three adapters are controls and are always run:
 A row for a real gateway names a public artifact (a release, a package version, an image
 digest) that anyone can run. A row from an unreleased build or internal provisioning is
 shown as **not reproducible**.
+
+Bifrost v2.7.0 uses the same plain-HTTP Anthropic custom-endpoint fixture as LiteLLM,
+with fixture prices supplied through a pricing override (for both the `chat_completion` and `responses` request types; v2.7.0 files Anthropic Messages calls as `responses`) and a loopback catalog. Its native
+virtual-key budget represents the agent’s budget. The adapter explicitly maps session
+money and call caps to **one virtual key per declared session**, provisioned through the
+public governance API, with an independent USD budget or request limit over a 1h rolling
+window. The gateway enforces those limits; the adapter only selects the key for each
+honest session label. This mapping changes the credential between jobs and does not test
+native session tracking or a shared parent agent budget across those jobs. A request-rate
+window exceeds the case duration and approximates a job call count only within that
+window. No documented loop control or elapsed-session deadline was found in its
+docs, so those stop cases are not offered. Default SQLite persistence and post-call cost
+settlement can affect observed concurrency and overruns. The manifest and
+[implementation report](plans/bifrost.report.md) disclose the settings, doc lines and
+how each was verified live. The row is run inside a loopback-only macOS sandbox.
 
 ## 9. Run labels
 
