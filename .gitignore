@@ -4,3 +4,4 @@ node_modules/
 plans/*
 !plans/money-fixture.report.md
 !plans/bifrost.report.md
+!plans/litellm-redis.report.md

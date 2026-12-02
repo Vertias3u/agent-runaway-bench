@@ -70,6 +70,10 @@ opt-in, the adapter retains the custom-endpoint fixture and does not offer dolla
 The upstream still records every served arrival and cost as specified in section 4.
 Each case's evidence records the fixture mode. See README for the two-process setup.
 
+LiteLLM's optional with-Redis mode uses the same HTTP fixture, prices, caps, session
+header and concurrency as its no-Redis mode. It configures coordination Redis only;
+response caching stays off so repeated requests still reach the measured upstream.
+
 - **Provider shape.** Anthropic Messages (`POST /v1/messages`), non-streaming, model
   `claude-haiku-4-5`. Usage is reported in the response's `usage` object.
 - **Prices.** $1.00 per million input tokens and $5.00 per million output tokens, the
@@ -174,6 +178,27 @@ Three adapters are controls and are always run:
 A row for a real gateway names a public artifact (a release, a package version, an image
 digest) that anyone can run. A row from an unreleased build or internal provisioning is
 shown as **not reproducible**.
+
+LiteLLM 1.110.2 has two configurations of the same `litellm` adapter. Without
+`LITELLM_REDIS_URL`, the existing Postgres-backed, no-Redis configuration is unchanged.
+With it set before module load, the manifest names **with coordination Redis** and
+adds `general_settings.coordination_redis.url`. The installed source describes this
+as the usage/spend coordination backend independent of response caching. The URL must
+be `redis://127.0.0.1:<port>/<dedicated-db-number>`. Setup flushes that db before the
+proxy starts; teardown stops the proxy, then flushes the same db, also on provisioning
+failure. The operator must reserve that db exclusively for the bench: all its contents
+are erased, and concurrent runs against it are invalid.
+
+Redis supplies shared key spend/reservation counters, session spend reads and atomic
+post-success increments, and atomic pre-call iteration increments. Session spend still
+checks accumulated cost before forwarding and charges successful calls afterwards;
+Redis does not turn it into a session cost reservation. Key reservations are already
+on by default, using Redis when configured and memory otherwise. Transaction buffering,
+strict fail-closed budget enforcement and response caching retain their defaults.
+This mode tests a single proxy process with a shared-store backend; it does not establish
+multi-process or outage behavior. Each configuration needs its own measured row; the
+published no-Redis results cannot stand in for Redis results. See the
+[source report](plans/litellm-redis.report.md) for file:line evidence and exclusions.
 
 Bifrost v2.7.0 uses the same plain-HTTP Anthropic custom-endpoint fixture as LiteLLM,
 with fixture prices supplied through a pricing override (for both the `chat_completion` and `responses` request types; v2.7.0 files Anthropic Messages calls as `responses`) and a loopback catalog. Its native
